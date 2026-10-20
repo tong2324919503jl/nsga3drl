@@ -9,7 +9,6 @@ import time
 import numpy as np
 
 from nsga3drl.data.io import load_dataset
-from nsga3drl.algorithms.nsga3 import NSGA3Result
 from nsga3drl.dynamic.execution import execute_routes
 from nsga3drl.problem.encoding import decode, encode
 from nsga3drl.problem.open_mtsp import OpenMTSPProblem
@@ -26,6 +25,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--preference", type=float, nargs=2, default=None, metavar=("EFFICIENCY", "FAIRNESS"), help="Override dataset preference for every test instance.")
     parser.add_argument("--metrics", help="JSON report path; defaults to <checkpoint>.eval.json")
+    parser.add_argument("--deterministic-policy", action="store_true",
+                        help="Use per-child argmax for new policies instead of fixed-seed sampling.")
     parser.add_argument(
         "--dynamic-strategy",
         choices=("tsp_scored", "greedy_score_then_tsp"),
@@ -33,7 +34,12 @@ def main() -> None:
         help="Dynamic assignment policy; default preserves the existing per-vehicle TSP scoring.",
     )
     args = parser.parse_args()
+    if args.generations < 1 or args.population < 4 or args.seed < 0:
+        parser.error("generations must be positive, population at least 4, and seed non-negative")
     cli_preference = tuple(args.preference) if args.preference is not None else None
+    if cli_preference is not None and (not np.isfinite(cli_preference).all() or
+                                      min(cli_preference) < 0 or not np.isclose(sum(cli_preference), 1)):
+        parser.error("preference must contain finite non-negative weights summing to 1")
     trainer = PPOTrainer.load(args.checkpoint)
     started = time.perf_counter()
     instances = load_dataset(args.dataset)
@@ -49,32 +55,33 @@ def main() -> None:
             generations=args.generations,
             seed=args.seed + index,
             preference=cli_preference,
+            **trainer.environment_kwargs(),
         )
         observation = environment.reset()
+        action_rng = np.random.default_rng(np.random.SeedSequence([trainer.seed, environment.seed, 1]))
         done = False
         reward_sum = 0.0
-        events = 0
         operator_counts: Counter[str] = Counter()
         probability_sum = np.zeros(OperatorSelectionEnv.action_count, dtype=float)
         while not done:
-            probability_sum += trainer.operator_probabilities(observation)
-            actions = trainer.greedy_actions(observation, environment.population_size)
+            actions, probabilities = trainer.select_actions(
+                environment, observation, rng=action_rng, deterministic=args.deterministic_policy,
+            )
+            probability_sum += probabilities
             observation, reward, done, info = environment.step(actions)
             reward_sum += reward
-            events += info["events_injected"]
             operator_counts.update(info["operator_counts"])
         total_operator_counts.update(operator_counts)
         total_probability_sum += probability_sum
         total_probability_steps += args.generations
         instance_elapsed = time.perf_counter() - instance_started
         algorithm = environment.algorithm
-        result = NSGA3Result(algorithm.population, algorithm.objectives, algorithm.history)
         preference = cli_preference if cli_preference is not None else instance.preference
         if preference is None:
             raise ValueError(f"{instance.instance_id} has no preference; supply --preference EFFICIENCY FAIRNESS")
-        preferred_index = result.preferred_index(preference)
-        preferred_genome = result.population[preferred_index]
-        preferred_objective = result.objectives[preferred_index]
+        preferred_index = trainer.preferred_index(environment)
+        preferred_genome = algorithm.population[preferred_index]
+        preferred_objective = algorithm.objectives[preferred_index]
         initial_problem = OpenMTSPProblem(instance.without_events())
         initial_vehicle_route_lengths = initial_problem.route_lengths(preferred_genome).tolist()
         execution = execute_routes(
@@ -99,6 +106,8 @@ def main() -> None:
         results.append({
             "instance_id": instance.instance_id,
             "final_hv": float(info["hypervolume"]),
+            "hv_reference": algorithm.hv_reference.tolist(),
+            "objective_scale": environment.objective_scale.tolist(),
             "reward_sum": float(reward_sum),
             "operator_counts": {action: operator_counts[action] for action in environment.algorithm.ACTIONS},
             "mean_operator_probabilities": {
@@ -135,10 +144,16 @@ def main() -> None:
         "mode": "evaluation",
         "checkpoint": str(args.checkpoint),
         "dataset": args.dataset,
+        "policy_kind": trainer.policy_kind,
+        "reward_mode": trainer.config.reward_mode,
+        "action_selection": ("legacy_quota" if trainer.policy_kind == "legacy" else
+                             "argmax" if args.deterministic_policy else "seeded_sampling"),
+        "solution_selection": ("pareto_front_minmax" if trainer.config.reward_mode == "legacy_hv" else
+                               "pareto_front_geometry_scale"),
         "instances": len(instances),
         "generations": args.generations,
-            "population": args.population,
-            "dynamic_strategy": args.dynamic_strategy,
+        "population": args.population,
+        "dynamic_strategy": args.dynamic_strategy,
         "elapsed_seconds": total_elapsed,
         "projected_total_seconds_last": (total_elapsed / len(instances) * len(instances)) if instances else 0.0,
         "mean_instance_seconds": float(values[:, 4].mean()) if len(values) else 0.0,

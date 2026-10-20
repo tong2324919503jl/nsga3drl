@@ -7,9 +7,12 @@
 - 自包含的 NSGA-III 风格参考方向环境选择；
 - 合成静态/动态数据集生成器；
 - 两种可选的动态插点和剩余路径重规划策略；
-- 种群数值特征 MLP 与 PPO 算子选择环境。
+- 逐子代特征与偏好条件 MLP、全局 GAE / 联合动作 PPO 算子选择；
+- 持久化多进程采样与主进程统一更新，支持多核训练。
 
-未包含：GAT、交叉注意力、偏好编码网络、PPO 父代选择、真实路网距离。
+未包含：GAT、交叉注意力、PPO 父代选择、真实路网距离。
+
+本次逐子代 PPO 与 24 核训练的设计、运行命令、兼容性和检查边界见 [DRL_V2_TRAINING.md](DRL_V2_TRAINING.md)。新训练默认使用 child 模型；数据集及其偏好不变。
 
 数据集字段、动态事件与 `arrival_completed_tasks` 的精确定义见 [DATASET_FORMAT.md](DATASET_FORMAT.md)。
 
@@ -77,7 +80,7 @@ python scripts/evaluate_ppo.py --dataset data/test_no_preference --checkpoint ch
 ```bash
 python scripts/run_baseline.py --instance data/demo/clustered_v10_n150_123456.json --population 64 --generations 50 --seed 42
 python scripts/train_ppo.py --dataset data/demo --updates 10 --episodes-per-update 4 --generations 20 --seed 42
-python scripts/evaluate_ppo.py --dataset data/test --checkpoint checkpoints/ppo_operator_selector.pt --generations 20
+python scripts/evaluate_ppo.py --dataset data/test --checkpoint checkpoints/ppo_child_v2.pt --generations 20
 ```
 
 NSGA-III/PPO 只优化初始任务；车辆执行初始计划时每完成 10 个任务才触发一次动态插点，动态阶段不再运行 NSGA-III/PPO。
@@ -100,7 +103,9 @@ python scripts/train_ppo.py --dataset data/train --validation-dataset data/valid
 
 最佳模型会写入 `checkpoints/ppo.best.pt`；最终测试应加载该文件，而不是默认的最后一次 update 模型。
 
-评估调用 `greedy_action`，不计算梯度，也不更新参数；因此在相同实例、种群、代数和硬件条件下，测试阶段通常明显快于训练阶段。
+评估不计算梯度、不更新参数。新模型默认按固定 episode 种子逐子代采样；独立评估增加 `--deterministic-policy` 可改用逐子代 argmax。旧 checkpoint 仍使用原确定性算子配额规则。新旧 HV 参考点及最终解归一化规则的差异见训练说明，原始 HV 不可跨规则直接比较。
+
+训练通过 `--workers` 控制采样进程数，默认自动取 `min(episodes-per-update, CPU数 - 2)`，至少 1。24 核机器配合默认 `--episodes-per-update 4` 使用 4 个采样进程，不会为了占满核心自动改变 PPO 批量。仅比较并行效率时保持批量不变，对比 `--workers 1` 与 `--workers 4`。
 
 所有脚本接受 `--seed`，便于复现。
 

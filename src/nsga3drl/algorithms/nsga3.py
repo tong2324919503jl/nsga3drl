@@ -200,7 +200,7 @@ class NSGA3:
             self.last_hv_delta = 0.0
         return len(scheduled)
 
-    def _tournament(self, ranks: np.ndarray | None = None) -> np.ndarray:
+    def _tournament_index(self, ranks: np.ndarray | None = None) -> int:
         assert self.population is not None and self.objectives is not None
         candidates = self.rng.choice(len(self.population), size=2, replace=False)
         if ranks is None:
@@ -209,7 +209,28 @@ class NSGA3:
             for rank, front in enumerate(fronts):
                 ranks[front] = rank
         winner = min(candidates, key=lambda item: ranks[int(item)])
-        return self.population[winner]
+        return int(winner)
+
+    def _tournament(self, ranks: np.ndarray | None = None) -> np.ndarray:
+        return self.population[self._tournament_index(ranks)]
+
+    def prepare_offspring(self) -> tuple[np.ndarray, np.ndarray]:
+        """Create crossover children before the policy selects their mutations.
+
+        This opt-in path leaves the original baseline RNG ordering unchanged.
+        Parent objectives are returned in child order, with shape (N, 2, 2).
+        """
+        if self.population is None or self.objectives is None:
+            raise RuntimeError("initialize before preparing offspring")
+        ranks = np.empty(len(self.population), dtype=int)
+        for rank, front in enumerate(non_dominated_sort(self.objectives)):
+            ranks[front] = rank
+        children, parents = [], []
+        for _ in range(self.population_size):
+            left, right = self._tournament_index(ranks), self._tournament_index(ranks)
+            children.append(self._ox(self.population[left], self.population[right]))
+            parents.append(self.objectives[[left, right]].copy())
+        return np.vstack(children), np.asarray(parents)
 
     def _ox(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         """Order crossover for task order, retaining left parent's route sizes."""
@@ -257,7 +278,7 @@ class NSGA3:
             child[zero], child[target] = child[target], child[zero]
         return child
 
-    def _offspring(self, action: int | np.ndarray | None = None) -> np.ndarray:
+    def _offspring(self, action: int | np.ndarray | None = None, prepared: np.ndarray | None = None) -> np.ndarray:
         """Create one child per population member.
 
         A scalar keeps the original behaviour: every child in this generation
@@ -279,13 +300,17 @@ class NSGA3:
         # previous implementation recomputed non-dominated sorting for every
         # tournament, which dominates runtime at realistic population sizes.
         assert self.objectives is not None
-        fronts = non_dominated_sort(self.objectives)
-        ranks = np.empty(len(self.population), dtype=int)
-        for rank, front in enumerate(fronts):
-            ranks[front] = rank
+        ranks = None
+        if prepared is None:
+            ranks = np.empty(len(self.population), dtype=int)
+            for rank, front in enumerate(non_dominated_sort(self.objectives)):
+                ranks[front] = rank
+        if prepared is not None and prepared.shape != self.population.shape:
+            raise ValueError("prepared offspring must match the population shape")
         children = []
         while len(children) < self.population_size:
-            child = self._ox(self._tournament(ranks), self._tournament(ranks))
+            child = (self._ox(self._tournament(ranks), self._tournament(ranks))
+                     if prepared is None else prepared[len(children)].copy())
             child = self._mutate(child, int(actions[len(children)]))
             # Separator moves and relocation can otherwise create an empty
             # vehicle route.  The experiment requires every vehicle to serve
@@ -340,13 +365,16 @@ class NSGA3:
             self.population[index] = genome
             self.objectives[index] = objective
 
-    def step(self, action: int | np.ndarray | None = None, process_dynamic_events: bool = True) -> dict:
+    def step(self, action: int | np.ndarray | None = None, process_dynamic_events: bool = True,
+             prepared_offspring: np.ndarray | None = None) -> dict:
         if self.population is None:
             self.initialize()
         assert self.population is not None and self.objectives is not None
+        if prepared_offspring is not None and self.dynamic_events and process_dynamic_events:
+            raise ValueError("prepared offspring cannot be combined with dynamic event processing")
         events_injected = self.process_events(self.generation + 1) if self.dynamic_events and process_dynamic_events else 0
         before_hv = self.current_hypervolume()
-        offspring = self._offspring(action)
+        offspring = self._offspring(action, prepared_offspring)
         offspring_objectives = self.problem.evaluate_population(offspring)
         operator_credits = np.zeros(len(self.ACTIONS), dtype=float)
         for operator in range(len(self.ACTIONS)):

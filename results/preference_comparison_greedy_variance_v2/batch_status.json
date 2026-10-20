@@ -1,0 +1,8 @@
+{
+  "completed_tasks": 280,
+  "total_tasks": 280,
+  "complete": true,
+  "wall_clock_seconds_this_run": 562.2650004066527,
+  "state_database": "/home/yihan_tong/nsga3drl/results/preference_comparison_greedy_variance_v2/resume.sqlite3",
+  "reports_directory": "/home/yihan_tong/nsga3drl/results/preference_comparison_greedy_variance_v2"
+}

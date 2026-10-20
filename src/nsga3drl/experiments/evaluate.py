@@ -51,6 +51,11 @@ def evaluate_one(task: dict) -> dict:
         mean_probabilities = {}
         reward_sum = 0.0
         final_hv = float(result.history[-1]["hypervolume"])
+        preferred_index = result.preferred_index(preference)
+        policy_metadata = dict(
+            policy_kind="random_generation", reward_mode=None, action_selection="random_generation",
+            solution_selection="pareto_front_minmax", hv_reference=algorithm.hv_reference.tolist(),
+        )
     else:
         from ..rl.environment import OperatorSelectionEnv
 
@@ -61,21 +66,31 @@ def evaluate_one(task: dict) -> dict:
             generations=task["generations"],
             seed=task["seed"],
             preference=preference,
+            **trainer.environment_kwargs(),
         )
         observation = environment.reset()
+        action_rng = np.random.default_rng(np.random.SeedSequence([trainer.seed, environment.seed, 1]))
         reward_sum = 0.0
         operator_counts: Counter[str] = Counter()
         probability_sum = np.zeros(OperatorSelectionEnv.action_count, dtype=float)
         done = False
         while not done:
-            probability_sum += trainer.operator_probabilities(observation)
-            actions = trainer.greedy_actions(observation, environment.population_size)
+            actions, probabilities = trainer.select_actions(environment, observation, rng=action_rng)
+            probability_sum += probabilities
             observation, reward, done, info = environment.step(actions)
             reward_sum += reward
             operator_counts.update(info["operator_counts"])
         algorithm = environment.algorithm
         result = NSGA3Result(algorithm.population, algorithm.objectives, algorithm.history)
         final_hv = float(info["hypervolume"])
+        preferred_index = trainer.preferred_index(environment)
+        policy_metadata = dict(
+            policy_kind=trainer.policy_kind, reward_mode=trainer.config.reward_mode,
+            action_selection="legacy_quota" if trainer.policy_kind == "legacy" else "seeded_sampling",
+            solution_selection=("pareto_front_minmax" if trainer.config.reward_mode == "legacy_hv" else
+                                "pareto_front_geometry_scale"),
+            hv_reference=algorithm.hv_reference.tolist(), objective_scale=environment.objective_scale.tolist(),
+        )
         operator_counts = {
             name: int(operator_counts[name]) for name in algorithm.ACTIONS
         }
@@ -84,7 +99,6 @@ def evaluate_one(task: dict) -> dict:
             for index, name in enumerate(algorithm.ACTIONS)
         }
 
-    preferred_index = result.preferred_index(preference)
     preferred_genome = result.population[preferred_index]
     initial_objective = result.objectives[preferred_index]
     initial_problem = OpenMTSPProblem(instance.without_events())
@@ -103,6 +117,7 @@ def evaluate_one(task: dict) -> dict:
     row = {
         "instance_id": instance.instance_id,
         "final_hv": final_hv,
+        **policy_metadata,
         "reward_sum": float(reward_sum),
         "operator_counts": operator_counts,
         "mean_operator_probabilities": mean_probabilities,
@@ -176,6 +191,9 @@ def summarize_case(
     }
     if checkpoint is not None:
         report["checkpoint"] = checkpoint
+    for name in ("policy_kind", "reward_mode", "action_selection", "solution_selection"):
+        if rows and name in rows[0] and all(row.get(name) == rows[0][name] for row in rows):
+            report[name] = rows[0][name]
     if preference is not None:
         report["preference_override"] = preference
     return report
