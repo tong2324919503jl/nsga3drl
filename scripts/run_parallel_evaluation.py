@@ -21,8 +21,10 @@ def main() -> None:
         "--checkpoint", action="append", metavar="LABEL=PATH",
         help="Repeat for PPO model versions; a bare path uses its filename as the label",
     )
-    parser.add_argument("--method", action="append", choices=("ppo", "baseline"),
-                        help="Repeat to select methods; defaults to PPO and baseline")
+    parser.add_argument("--method", action="append", choices=("ppo", "baseline", "no_evolution"),
+                        help="Repeat to select methods; defaults to PPO and baseline. "
+                             "no_evolution is the ablation without the NSGA-III loop "
+                             "(constructive initial population + weighted selection only).")
     parser.add_argument("--dynamic-strategy", action="append",
                         choices=("greedy_score_then_tsp", "tsp_scored"),
                         help="Repeat to select strategies; defaults to both")

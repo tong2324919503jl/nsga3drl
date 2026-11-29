@@ -5,7 +5,8 @@ from collections import Counter
 
 import numpy as np
 
-from ..algorithms.nsga3 import NSGA3, NSGA3Result
+from ..algorithms.nsga3 import NSGA3, NSGA3Result, hypervolume_2d
+from ..algorithms.route_construction import initial_population
 from ..data.schema import MTSPInstance
 from ..dynamic.execution import execute_routes
 from ..problem.encoding import decode, encode
@@ -56,6 +57,31 @@ def evaluate_one(task: dict) -> dict:
             policy_kind="random_generation", reward_mode=None, action_selection="random_generation",
             solution_selection="pareto_front_minmax", hv_reference=algorithm.hv_reference.tolist(),
         )
+        evolution_generations = task["generations"]
+    elif task["method"] == "no_evolution":
+        # Ablation: the static phase is limited to the constructive initial
+        # population (4.2) and the weighted final selection (4.5); the NSGA-III
+        # evolution loop is skipped entirely.  Seed, population size and
+        # preference are shared with the baseline, so the initial population is
+        # identical to the baseline's generation 0 and evolution is the only
+        # difference between the two methods.
+        instance = instance.with_preference(preference)
+        problem = OpenMTSPProblem(instance)
+        rng = np.random.default_rng(task["seed"])
+        population = initial_population(instance, task["population"], rng)
+        objectives = problem.evaluate_population(population)
+        hv_reference = objectives.max(axis=0) * 1.5 + 1.0
+        result = NSGA3Result(population, objectives, [])
+        operator_counts = {}
+        mean_probabilities = {}
+        reward_sum = 0.0
+        final_hv = float(hypervolume_2d(objectives, hv_reference))
+        preferred_index = result.preferred_index(preference)
+        policy_metadata = dict(
+            policy_kind="no_evolution", reward_mode=None, action_selection="none",
+            solution_selection="pareto_front_minmax", hv_reference=hv_reference.tolist(),
+        )
+        evolution_generations = 0
     else:
         from ..rl.environment import OperatorSelectionEnv
 
@@ -84,6 +110,7 @@ def evaluate_one(task: dict) -> dict:
         result = NSGA3Result(algorithm.population, algorithm.objectives, algorithm.history)
         final_hv = float(info["hypervolume"])
         preferred_index = trainer.preferred_index(environment)
+        evolution_generations = task["generations"]
         policy_metadata = dict(
             policy_kind=trainer.policy_kind, reward_mode=trainer.config.reward_mode,
             action_selection="legacy_quota" if trainer.policy_kind == "legacy" else "seeded_sampling",
@@ -117,6 +144,7 @@ def evaluate_one(task: dict) -> dict:
     row = {
         "instance_id": instance.instance_id,
         "final_hv": final_hv,
+        "evolution_generations": evolution_generations,
         **policy_metadata,
         "reward_sum": float(reward_sum),
         "operator_counts": operator_counts,
@@ -172,7 +200,7 @@ def summarize_case(
         for name in probability_sums
     }
     report = {
-        "mode": "evaluation" if method == "ppo" else "baseline",
+        "mode": "evaluation" if method == "ppo" else method,
         "method": method,
         "model_version": model_version,
         "dataset": dataset,
@@ -189,6 +217,13 @@ def summarize_case(
         "mean_operator_probabilities": mean_probabilities,
         "results": rows,
     }
+    if rows:
+        report["evolution_generations"] = rows[0].get("evolution_generations", generations)
+    if method == "no_evolution":
+        report["description"] = (
+            "ablation: static phase limited to the constructive initial population and the "
+            "weighted final Pareto selection; no NSGA-III evolution is performed"
+        )
     if checkpoint is not None:
         report["checkpoint"] = checkpoint
     for name in ("policy_kind", "reward_mode", "action_selection", "solution_selection"):

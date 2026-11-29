@@ -82,7 +82,7 @@
 | `train_ppo.py` | 训练 PPO 算子选择器；支持数据集采样、每 epoch 无放回遍历、熵退火、验证集、断点续训、最佳 checkpoint 保存和训练耗时预测。 |
 | `evaluate_ppo.py` | 加载 PPO checkpoint，在一个实例或整个数据集上进行确定性评估；输出静态 HV、动态前后路线目标、事件日志、算子统计和耗时。支持 `tsp_scored` 与 `greedy_score_then_tsp`。 |
 | `run_baseline.py` | 运行不使用 PPO 的 NSGA-III baseline；支持单实例/数据集、多种群/代数、偏好覆盖和两种动态策略，输出格式与 PPO 评估基本一致。 |
-| `run_parallel_evaluation.py` | 并行运行 PPO/baseline、多 checkpoint、多偏好、多动态策略和多实例测试；逐个任务存入 SQLite，重复原命令可跳过已完成部分继续运行。 |
+| `run_parallel_evaluation.py` | 并行运行 PPO/baseline/no_evolution 消融、多 checkpoint、多偏好、多动态策略和多实例测试；逐个任务存入 SQLite，重复原命令可跳过已完成部分继续运行。 |
 | `纯NSGA3版.py` | 合作者的独立纯 NSGA-III 参考实现，已适配当前实例格式、开放路线目标和动态执行器；用于额外对照，不是 PPO 训练入口。 |
 
 ## 测试 `tests`

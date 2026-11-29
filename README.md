@@ -129,6 +129,25 @@ python scripts/run_parallel_evaluation.py \
 ```
 
 `--checkpoint LABEL=PATH` 和 `--method` 可重复提供，以并行比较多个模型版本与 baseline；偏好和动态策略也支持重复提供。每个组合写出独立的兼容评估 JSON，SQLite 数据库是断点续跑的权威记录。按 `Ctrl+C` 会在当前运行任务完成后保存进度；重新执行原命令即可续跑。
+
+### 消融方法：no_evolution
+
+`--method no_evolution` 是"无进化环"消融对照：静态阶段只保留初始解构造（4.2 节）与按权重的最终选解（4.5 节），不运行 NSGA-III 进化，也不需要 checkpoint。它与 baseline 共享同一种子、种群规模与偏好，因此**初始种群与 baseline 的第 0 代逐位相同**，两方法的唯一差别就是进化环（含 DRL 算子选择）；输出 JSON 与现有评估格式兼容，其中 `evolution_generations` 为 0，`policy_kind` 为 `no_evolution`。
+
+```bash
+python scripts/run_parallel_evaluation.py \
+  --dataset data/test_150x10_compatible \
+  --method baseline --method no_evolution \
+  --dynamic-strategy greedy_score_then_tsp --dynamic-strategy tsp_scored \
+  --preference 1.0 0.0 --preference 0.8 0.2 --preference 0.6 0.4 \
+  --preference 0.5 0.5 --preference 0.4 0.6 --preference 0.2 0.8 \
+  --preference 0.0 1.0 \
+  --generations 240 --population 32 --seed 42 --workers 22 \
+  --output-dir results/ablation_no_evolution \
+  --state-db results/ablation_no_evolution/resume.sqlite3
+```
+
+该批共 2 方法 × 2 动态策略 × 7 权重 × 20 实例 = 560 个任务；与 `results/preference_comparison` 中同参数的 baseline/PPO 结果对比，即可量化"去掉进化环后初始构造 + 加权选解 alone"的解质量与耗时。
 python scripts/run_baseline.py \
     --dataset data/test_150x10_compatible \
     --preference 1.0 0.0 \
