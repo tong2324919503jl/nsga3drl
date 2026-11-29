@@ -1,0 +1,19 @@
+# Python 字节码与测试缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 模型 checkpoint 与训练权重
+checkpoints/
+*.pt
+
+# 实验原始输出（评估 JSON、SQLite 断点续跑库、图表、日志）
+results/**/*.json
+results/**/*.sqlite3
+results/**/*.csv
+results/**/*.png
+results/**/*.pdf
+results/**/*.log
+
+# 分析报告（论文用）保留上传
+!results/**/*.md
