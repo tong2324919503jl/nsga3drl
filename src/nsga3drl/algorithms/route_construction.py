@@ -256,6 +256,19 @@ def improve_routes(
     return current
 
 
+def random_population(instance: MTSPInstance, population_size: int, rng: np.random.Generator) -> np.ndarray:
+    """Purely random legal initial population; no constructive seeds or local search.
+
+    Used by the random-initialisation ablation to measure how much the
+    constructive initial population (4.2) contributes to the NSGA-III run.
+    """
+    genomes = []
+    while len(genomes) < population_size:
+        routes = decode(random_genome(instance.task_count, instance.vehicle_count, rng), instance.vehicle_count)
+        genomes.append(encode(ensure_nonempty_routes(routes), instance.vehicle_count))
+    return np.vstack(genomes)
+
+
 def initial_population(instance: MTSPInstance, population_size: int, rng: np.random.Generator) -> np.ndarray:
     """Mix constructive seeds, local improvements, and random diversity."""
     genomes = []

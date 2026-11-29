@@ -10,7 +10,7 @@ from ..data.schema import DynamicEvent
 from ..dynamic.insertion import DynamicInsertionPlanner
 from ..problem.encoding import decode, encode, random_genome
 from ..problem.open_mtsp import OpenMTSPProblem
-from .route_construction import ensure_nonempty_routes, improve_routes, initial_population
+from .route_construction import ensure_nonempty_routes, improve_routes, initial_population, random_population
 
 
 def dominates(left: np.ndarray, right: np.ndarray) -> bool:
@@ -114,11 +114,15 @@ class NSGA3:
         partitions: int = 31,
         seed: int = 0,
         dynamic_events: bool = False,
+        initial_population_mode: str = "constructive",
     ):
         if population_size < 4:
             raise ValueError("population_size must be at least 4")
+        if initial_population_mode not in ("constructive", "random"):
+            raise ValueError("initial_population_mode must be 'constructive' or 'random'")
         self.problem = problem
         self.population_size = population_size
+        self.initial_population_mode = initial_population_mode
         self.directions = reference_directions(partitions)
         self.rng = np.random.default_rng(seed)
         self.population: np.ndarray | None = None
@@ -136,7 +140,8 @@ class NSGA3:
         self.stagnation_generations = 0
 
     def initialize(self) -> None:
-        self.population = initial_population(self.problem.instance, self.population_size, self.rng)
+        builder = random_population if self.initial_population_mode == "random" else initial_population
+        self.population = builder(self.problem.instance, self.population_size, self.rng)
         self.objectives = self.problem.evaluate_population(self.population)
         self.generation = 0
         self.hv_reference = self.objectives.max(axis=0) * 1.5 + 1.0

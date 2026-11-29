@@ -148,6 +148,25 @@ python scripts/run_parallel_evaluation.py \
 ```
 
 该批共 2 方法 × 2 动态策略 × 7 权重 × 20 实例 = 560 个任务；与 `results/preference_comparison` 中同参数的 baseline/PPO 结果对比，即可量化"去掉进化环后初始构造 + 加权选解 alone"的解质量与耗时。
+
+### 消融方法：baseline_random_init
+
+`--method baseline_random_init` 是"随机初始解"消融对照：NSGA-III 进化环完整保留（同代数、同种群规模、同种子、随机算子选择），只把初始种群从构造式启发式 + 局部搜索换成**纯随机合法种群**。与 `baseline` 的唯一差别就是初始解构造，用于量化 4.2 节初始解构造对最终解质量的贡献。
+
+```bash
+python scripts/run_parallel_evaluation.py \
+  --dataset data/test_150x10_compatible \
+  --method baseline --method baseline_random_init \
+  --dynamic-strategy greedy_score_then_tsp --dynamic-strategy tsp_scored \
+  --preference 1.0 0.0 --preference 0.8 0.2 --preference 0.6 0.4 \
+  --preference 0.5 0.5 --preference 0.4 0.6 --preference 0.2 0.8 \
+  --preference 0.0 1.0 \
+  --generations 240 --population 32 --seed 42 --workers 22 \
+  --output-dir results/ablation_random_init \
+  --state-db results/ablation_random_init/resume.sqlite3
+```
+
+输出中 `policy_kind` 为 `random_initial_population`，JSON 格式与现有评估一致。与 `baseline`（构造式初始解）对比可得初始解构造的净贡献；与 `no_evolution`（构造式初始解 + 无进化）对比可区分"初始解质量"与"进化环"两条贡献路径。
 python scripts/run_baseline.py \
     --dataset data/test_150x10_compatible \
     --preference 1.0 0.0 \

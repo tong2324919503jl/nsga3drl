@@ -82,6 +82,30 @@ def evaluate_one(task: dict) -> dict:
             solution_selection="pareto_front_minmax", hv_reference=hv_reference.tolist(),
         )
         evolution_generations = 0
+    elif task["method"] == "baseline_random_init":
+        # Ablation: the full NSGA-III evolution loop runs, but the initial
+        # population is purely random instead of the constructive seeds plus
+        # local search.  Seed, population size, generations, preference and
+        # random operator selection all match the baseline, so the initial
+        # solution construction is the only difference.
+        instance = instance.with_preference(preference)
+        algorithm = NSGA3(
+            OpenMTSPProblem(instance),
+            population_size=task["population"],
+            seed=task["seed"],
+            initial_population_mode="random",
+        )
+        result = algorithm.run(task["generations"])
+        operator_counts = {}
+        mean_probabilities = {}
+        reward_sum = 0.0
+        final_hv = float(result.history[-1]["hypervolume"])
+        preferred_index = result.preferred_index(preference)
+        policy_metadata = dict(
+            policy_kind="random_initial_population", reward_mode=None, action_selection="random_generation",
+            solution_selection="pareto_front_minmax", hv_reference=algorithm.hv_reference.tolist(),
+        )
+        evolution_generations = task["generations"]
     else:
         from ..rl.environment import OperatorSelectionEnv
 
