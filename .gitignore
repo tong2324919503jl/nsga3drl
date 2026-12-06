@@ -17,3 +17,13 @@ results/**/*.log
 
 # 分析报告（论文用）保留上传
 !results/**/*.md
+
+# 大体积参考论文与提纲原件（仓库只保留说明和结果数据）
+others/**/*.pdf
+/MTSP论文详细提纲.docx
+
+# 汇总目录中的原始数据副本（可由 build_summary.py 重新生成）
+paper/experiment_summary/data/
+
+# 与当前论文章节无关的旧模型对比原始输出
+results/ppo_child_v2_p7_700u_test/
